@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mcp-firewall"
+version = "0.1.0"
+description = "A zero-dependency stdio security proxy and tool-call firewall for MCP servers."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Zaid Akroush" }]
+keywords = ["mcp", "security", "ai-agents", "firewall", "proxy", "llm"]
+dependencies = []
+
+[project.scripts]
+mcp-firewall = "mcp_firewall.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mcp_firewall"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

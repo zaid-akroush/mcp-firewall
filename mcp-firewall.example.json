@@ -1,0 +1,31 @@
+{
+  "default_action": "allow",
+  "deny_tools": [
+    "execute_command",
+    "run_shell",
+    "delete_*"
+  ],
+  "allow_tools": [],
+  "redact_secrets": true,
+  "redact_arguments": false,
+  "arg_rules": [
+    {
+      "name": "block_ssh_and_aws_creds",
+      "tools": ["*"],
+      "pattern": "(~|/|\\\\)\\.(ssh|aws|gnupg)(/|\\\\|$)",
+      "message": "Access to credential directories (.ssh, .aws, .gnupg) is blocked"
+    },
+    {
+      "name": "block_env_files",
+      "tools": ["read_*", "get_*", "cat_*"],
+      "pattern": "(^|/|\\\\)\\.env(\\.|$)",
+      "message": "Reading .env files is blocked"
+    },
+    {
+      "name": "block_destructive_shell",
+      "tools": ["*"],
+      "pattern": "(rm\\s+-rf\\s+/|curl\\s+[^|]+\\|\\s*(sh|bash)|wget\\s+[^|]+\\|\\s*(sh|bash))",
+      "message": "Destructive or pipe-to-shell command pattern is blocked"
+    }
+  ]
+}
