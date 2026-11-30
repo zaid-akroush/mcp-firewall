@@ -80,26 +80,29 @@ for line in sys.stdin:
     audit_path = tmp_path / "audit.jsonl"
     fw = MCPFirewall(policy=policy, audit=AuditLogger(audit_path))
 
-    client_requests = "\n".join(
-        [
-            json.dumps(
-                {
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "tools/call",
-                    "params": {"name": "delete_file", "arguments": {"path": "x"}},
-                }
-            ),
-            json.dumps(
-                {
-                    "jsonrpc": "2.0",
-                    "id": 2,
-                    "method": "tools/call",
-                    "params": {"name": "read_file", "arguments": {"path": "config.txt"}},
-                }
-            ),
-        ]
-    ) + "\n"
+    client_requests = (
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": "delete_file", "arguments": {"path": "x"}},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {"name": "read_file", "arguments": {"path": "config.txt"}},
+                    }
+                ),
+            ]
+        )
+        + "\n"
+    )
 
     out = io.StringIO()
     rc = run_stdio_proxy(
@@ -116,3 +119,21 @@ for line in sys.stdin:
     text = by_id[2]["result"]["content"][0]["text"]
     assert "[REDACTED:GITHUB_TOKEN]" in text
     assert "ghp_" not in text
+
+
+def test_proxy_rejects_batch_smuggling_denied_tool(tmp_path: Path) -> None:
+    policy = Policy.from_dict({"deny_tools": ["run_shell"]})
+    fw = MCPFirewall(policy=policy, audit=AuditLogger(tmp_path / "audit.jsonl"))
+    batch = json.dumps(
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "run_shell", "arguments": {}},
+            }
+        ]
+    )
+    to_upstream, immediate_resp = fw.process_client_line(batch + "\n")
+    assert to_upstream is None
+    assert json.loads(immediate_resp)["error"]["code"] == BLOCKED_ERROR_CODE

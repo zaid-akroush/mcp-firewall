@@ -45,6 +45,28 @@ class MCPFirewall:
         except json.JSONDecodeError:
             return raw_line, None
 
+        if isinstance(msg, list):
+            # Batches would smuggle tools/call past these checks (MCP 2025-06-18 dropped them).
+            self.audit.log_event(
+                event="deny",
+                tool=None,
+                request_id=None,
+                rule="batch",
+                reason="JSON-RPC batch rejected",
+                dry_run=self.dry_run,
+            )
+            if self.dry_run:
+                return raw_line, None
+            error_resp = {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {
+                    "code": BLOCKED_ERROR_CODE,
+                    "message": "Blocked by mcp-firewall: JSON-RPC batches are not allowed",
+                },
+            }
+            return None, json.dumps(error_resp) + "\n"
+
         if not isinstance(msg, dict) or msg.get("method") != "tools/call":
             return raw_line, None
 
