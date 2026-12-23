@@ -43,6 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mcp-firewall",
         description="Stdio security proxy and tool-call firewall for MCP servers.",
+        epilog="To wrap a server, put its command after --: mcp-firewall [options] -- COMMAND ...",
     )
     sub = parser.add_subparsers(dest="subcommand")
 
@@ -65,17 +66,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Log policy violations without blocking tool calls.",
     )
-    parser.add_argument(
-        "command",
-        nargs=argparse.REMAINDER,
-        help="Upstream MCP server command (prefix with --).",
-    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    raw = list(sys.argv[1:] if argv is None else argv)
+    # Split off the server command first: argparse would read it as a subcommand.
+    split = raw.index("--") if "--" in raw else len(raw)
+    args = parser.parse_args(raw[:split])
 
     if args.subcommand == "init":
         out = Path(args.output)
@@ -100,9 +99,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    cmd = list(args.command)
-    if cmd and cmd[0] == "--":
-        cmd = cmd[1:]
+    cmd = raw[split + 1 :]
     if not cmd:
         parser.print_help(sys.stderr)
         return 2
