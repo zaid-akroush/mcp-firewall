@@ -1,70 +1,114 @@
-# mcp-firewall
+<h1 align="center">mcp-firewall</h1>
 
-[![CI](https://github.com/zaid-akroush/mcp-firewall/actions/workflows/ci.yml/badge.svg)](https://github.com/zaid-akroush/mcp-firewall/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/Python-3.10+-blue)
-![License](https://img.shields.io/badge/license-MIT-green)
+<p align="center">
+  <b>A firewall between your AI assistant and its MCP servers.</b><br>
+  It blocks dangerous tool calls, removes secrets from replies and logs every call.
+</p>
 
-A zero-dependency stdio security proxy and tool-call firewall for Model Context Protocol (MCP) servers.
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#policy">Policy</a> ·
+  <a href="#limits">Limits</a>
+</p>
 
-`mcp-firewall` sits transparently between an AI coding assistant (Claude Code, Cursor, Codex) and any stdio MCP server, enforcing tool/argument policies, redacting leaked secrets before they enter the model's context window, and logging every tool call to JSONL.
+<p align="center">
+  <a href="https://github.com/zaid-akroush/mcp-firewall/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/zaid-akroush/mcp-firewall/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <img alt="Python 3.10 or later" src="https://img.shields.io/badge/python-3.10%2B-3776ab">
+  <img alt="No dependencies" src="https://img.shields.io/badge/dependencies-0-2e7d32">
+</p>
 
+<p align="center">
+  <img src=".github/demo.png" width="760" alt="Three tool calls through mcp-firewall: a GitHub token in notes.md comes back redacted, reading .env is blocked, and delete_file is blocked">
+</p>
+
+<p align="center">
+  <sub>Replies from the official filesystem server behind mcp-firewall, with the starter policy.</sub>
+</p>
+
+## Highlights
+
+- **Tool rules.** Allow or deny tools by name pattern, such as `delete_*`.
+- **Argument rules.** Block a call when its arguments match a regular expression, such as a path inside `.ssh` or `.aws`.
+- **Secret redaction.** Replaces Anthropic, OpenAI, GitHub, AWS and Slack keys, private keys, bearer tokens and passwords before the model sees them.
+- **Audit log.** Writes each allowed, blocked or redacted call as one line of JSON.
+- **Dry run.** Logs what a policy would block, without blocking it.
+- **Works with any stdio MCP server and client,** including Claude Code, Cursor and Codex. It uses only the Python standard library.
+
+## Installation
+
+```bash
+# With uv
+uv tool install git+https://github.com/zaid-akroush/mcp-firewall
+
+# Or with pipx
+pipx install git+https://github.com/zaid-akroush/mcp-firewall
 ```
-AI Client  <── stdio JSON-RPC ──>  mcp-firewall  <── stdio JSON-RPC ──>  MCP Server
-                                      │
-                                      ├── allow/deny tools (glob)
-                                      ├── regex argument rules
-                                      ├── secret redaction in responses
-                                      └── JSONL audit log
-```
-
-## Features
-
-- **Zero runtime dependencies** — pure Python standard library (`>=3.10`).
-- **Tool allowlist & denylist** — block or allow tools by glob pattern (`delete_*`, `run_shell`).
-- **Argument inspection** — block dangerous patterns (e.g., `.ssh` / `.aws` / `.env` reads, `rm -rf /`, `curl | sh`) before the tool executes.
-- **Automatic secret redaction** — scrubs Anthropic, OpenAI, GitHub, AWS, Slack keys, private keys, and bearer tokens from tool responses.
-- **Dry-run & audit mode** — log what would be blocked (`--dry-run`) and write structured JSONL audit events (`--audit-log`).
 
 ## Quick start
 
-```bash
-# Install with pipx or uv
-pipx install git+https://github.com/zaid-akroush/mcp-firewall
+1. Write a starter policy, then check it:
 
-# 1. Generate a starter policy
-mcp-firewall init
+   ```bash
+   mcp-firewall init
+   mcp-firewall check --policy mcp-firewall.json
+   ```
 
-# 2. Validate a policy file
-mcp-firewall check --policy mcp-firewall.json
+2. In your MCP client's configuration, put `mcp-firewall` in front of the server's own command:
 
-# 3. Wrap any stdio MCP server
-mcp-firewall \
-  --policy mcp-firewall.json \
-  --audit-log ./mcp-audit.jsonl \
-  -- npx -y @modelcontextprotocol/server-filesystem /path/to/workspace
+   ```json
+   {
+     "mcpServers": {
+       "filesystem": {
+         "command": "mcp-firewall",
+         "args": [
+           "--policy", "/path/to/mcp-firewall.json",
+           "--audit-log", "/path/to/mcp-audit.jsonl",
+           "--",
+           "npx", "-y", "@modelcontextprotocol/server-filesystem", "/path/to/workspace"
+         ]
+       }
+     }
+   }
+   ```
+
+   On Windows, write `npx.cmd` instead of `npx`.
+
+3. Restart the client. The server never receives a blocked call. The client gets error `-32001` with the name of the rule.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[MCP client] -->|tool call| F{mcp-firewall}
+    F -->|allowed| S[MCP server]
+    F -->|"blocked, error -32001"| A
+    S -->|reply| R[redact secrets]
+    R --> A
+    F -.-> L[(audit log)]
+    R -.-> L
 ```
 
-### Example MCP client configuration
+## Policy
 
-Instead of launching the MCP server directly, wrap its command with `mcp-firewall`:
+A policy is one JSON file. `mcp-firewall init` writes a starter, and [`mcp-firewall.example.json`](mcp-firewall.example.json) adds a rule against `rm -rf /` and `curl | sh`.
 
-```json
-{
-  "mcpServers": {
-    "filesystem": {
-      "command": "mcp-firewall",
-      "args": [
-        "--policy", "/path/to/mcp-firewall.json",
-        "--audit-log", "/path/to/mcp-audit.jsonl",
-        "--",
-        "npx", "-y", "@modelcontextprotocol/server-filesystem", "/path/to/workspace"
-      ]
-    }
-  }
-}
-```
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `default_action` | `allow`, or `deny` to permit only the tools in `allow_tools` | `allow` |
+| `deny_tools` | Name patterns that are always blocked | none |
+| `allow_tools` | Name patterns permitted when `default_action` is `deny` | none |
+| `arg_rules` | Rules with a `name`, `tools`, a regex `pattern` and a `message` | none |
+| `redact_secrets` | Remove secrets from server replies | `true` |
+| `redact_arguments` | Remove secrets from tool arguments too | `false` |
 
-When a tool call is blocked, `mcp-firewall` does not forward it to the server and immediately returns a JSON-RPC 2.0 error (`code: -32001`) explaining which rule triggered.
+## Limits
+
+- Tool and argument rules apply only to `tools/call`. Other requests, such as `resources/read`, reach the server, but their replies are still redacted.
+- Notifications that the server sends on its own are not redacted.
+- Argument rules and redaction match patterns. An encoded path or an unusual key format can get past them.
+- It supports stdio servers only, not HTTP.
 
 ## Development
 
@@ -75,4 +119,4 @@ uv run ruff check src tests
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+mcp-firewall is released under the [MIT License](LICENSE).
